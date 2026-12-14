@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "GPSA BIN CARD Generator",
+  "version": "2.4.0",
+  "description": "Generates the GPSA BIN CARD Excel automatically from GIMIS (Depot Bin Card) for a chosen date range and fuel type.",
+  "host_permissions": ["https://gimis.gpsa.go.tz/*"],
+  "web_accessible_resources": [{ "resources": ["icons/*.png"], "matches": ["https://gimis.gpsa.go.tz/*"] }],
+  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "content_scripts": [
+    {
+      "matches": ["https://gimis.gpsa.go.tz/*"],
+      "js": ["inject.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://gimis.gpsa.go.tz/*"],
+      "js": ["lib/logo-b64.js", "lib/xlsx-writer.js", "lib/xlsx-reader.js", "lib/bincard-core.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
