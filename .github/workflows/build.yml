@@ -120,42 +120,10 @@ jobs:
           name: GPSA-BIN-CARD-windows
           path: GPSA-BIN-CARD-windows.zip
 
-  macos:
-    name: macOS (Mac computers) - zip
-    needs: meta
-    runs-on: macos-latest
-    timeout-minutes: 40
-    continue-on-error: true   # a Mac problem never blocks the Android / Windows files
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - name: Generate macOS project files (keeps our lib/ and pubspec.yaml)
-        run: |
-          mkdir -p /tmp/keep && cp -r lib pubspec.yaml /tmp/keep/
-          flutter create --platforms=macos --org tz.go.gpsa --project-name bincard_app .
-          rm -rf lib test && cp -r /tmp/keep/lib ./lib && cp /tmp/keep/pubspec.yaml ./pubspec.yaml
-          for f in macos/Runner/DebugProfile.entitlements macos/Runner/Release.entitlements; do
-            sed -i '' 's#</dict>#<key>com.apple.security.network.client</key><true/><key>com.apple.security.files.downloads.read-write</key><true/></dict>#' $f
-          done
-      - run: flutter pub get
-      - name: App icon
-        continue-on-error: true
-        run: dart run flutter_launcher_icons -f flutter_launcher_icons-macos.yaml
-      - run: flutter build macos --release --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }} --dart-define=JS_HASH=${{ needs.meta.outputs.js }} --dart-define=GITHUB_REPO=${{ github.repository }}
-      - name: Zip
-        run: ditto -c -k --keepParent build/macos/Build/Products/Release/bincard_app.app GPSA-BIN-CARD-macos.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GPSA-BIN-CARD-macos
-          path: GPSA-BIN-CARD-macos.zip
-
   release:
     name: Publish auto-update feed (release "latest")
-    needs: [meta, android, windows, macos]
-    if: always() && needs.android.result == 'success' && needs.windows.result == 'success'
+    needs: [meta, android, windows]
+    if: needs.android.result == 'success' && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -184,8 +152,6 @@ jobs:
                   'notes': (os.environ.get('NOTES') or '').split('\n')[0][:200],
                   'apk': base + '/GPSA-BIN-CARD.apk',
                   'windows': base + '/GPSA-BIN-CARD-windows.zip'}
-          if os.path.exists('dist/GPSA-BIN-CARD-macos.zip'):
-              info['macos'] = base + '/GPSA-BIN-CARD-macos.zip'
           json.dump(info, open('dist/version.json', 'w', encoding='utf-8'), ensure_ascii=False)
           PY
           ls -la dist
