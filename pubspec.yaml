@@ -1,198 +1,26 @@
-name: Build GPSA BIN CARD app
+name: bincard_app
+description: GPSA BIN CARD - generates the BIN CARD Excel from GIMIS (phones, tablets and computers).
+publish_to: "none"
+version: 1.0.0+1
 
-# Every push to main/master builds the app AND publishes the auto-update feed (release "latest").
-# Users' apps check that feed and update themselves. Manual run: Actions > Run workflow.
-on:
-  push:
-    branches: [main, master]
-  workflow_dispatch:
+environment:
+  sdk: ">=3.3.0 <4.0.0"
 
-permissions:
-  contents: write
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_inappwebview: ^6.1.5
+  path_provider: ^2.1.5
+  share_plus: ^10.1.4
+  http: ^1.2.2
+  open_filex: ^4.5.0
+  url_launcher: ^6.3.1
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.3
 
-jobs:
-  meta:
-    name: Version fingerprints
-    runs-on: ubuntu-latest
-    outputs:
-      native: ${{ steps.h.outputs.native }}
-      js: ${{ steps.h.outputs.js }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: h
-        shell: bash
-        run: |
-          # native = anything that needs a new install (Dart code, packages, icon, native.rev)
-          # js     = only the BIN CARD JavaScript (updated silently, no reinstall)
-          native=$( (find lib -type f; ls pubspec.yaml native.rev flutter_launcher_icons-*.yaml assets/icon/icon.png) | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
-          js=$( find assets/js -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
-          echo "native=$native" >> "$GITHUB_OUTPUT"
-          echo "js=$js" >> "$GITHUB_OUTPUT"
-
-  android:
-    name: Android (phones and tablets) - APK
-    needs: meta
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - name: Generate Android project files (keeps our lib/ and pubspec.yaml)
-        shell: bash
-        run: |
-          mkdir -p /tmp/keep && cp -r lib pubspec.yaml /tmp/keep/
-          flutter create --platforms=android --org tz.go.gpsa --project-name bincard_app .
-          rm -rf lib test && cp -r /tmp/keep/lib ./lib && cp /tmp/keep/pubspec.yaml ./pubspec.yaml
-          M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application#' $M
-          sed -i 's#android:label="[^"]*"#android:label="GPSA BIN CARD"#' $M
-      - name: Fixed signing key (so a new APK installs OVER the old one)
-        run: |
-          mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
-      - run: flutter pub get
-      - name: Fix plugin R8 error (proguard-android.txt -> proguard-android-optimize.txt)
-        shell: bash
-        run: |
-          # New Android Gradle Plugin no longer accepts 'proguard-android.txt'.
-          # Patch every plugin in the pub cache that still uses it.
-          grep -rl "proguard-android.txt" "$HOME/.pub-cache/hosted" --include=build.gradle --include=build.gradle.kts 2>/dev/null | while read -r f; do
-            echo "Patching $f"
-            sed -i "s/proguard-android\.txt/proguard-android-optimize.txt/g" "$f"
-          done || true
-      - name: App icon
-        continue-on-error: true
-        run: dart run flutter_launcher_icons -f flutter_launcher_icons-android.yaml
-      - run: >
-          flutter build apk --release
-          --build-number=${{ github.run_number }}
-          --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }}
-          --dart-define=JS_HASH=${{ needs.meta.outputs.js }}
-          --dart-define=GITHUB_REPO=${{ github.repository }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GPSA-BIN-CARD-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-
-  windows:
-    name: Windows (computers) - zip
-    needs: meta
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - name: Generate Windows project files (keeps our lib/ and pubspec.yaml)
-        shell: bash
-        run: |
-          mkdir -p /tmp/keep && cp -r lib pubspec.yaml /tmp/keep/
-          flutter create --platforms=windows --org tz.go.gpsa --project-name bincard_app .
-          rm -rf lib test && cp -r /tmp/keep/lib ./lib && cp /tmp/keep/pubspec.yaml ./pubspec.yaml
-          sed -i 's/L"bincard_app"/L"GPSA BIN CARD"/' windows/runner/main.cpp
-      - run: flutter pub get
-      - name: App icon
-        continue-on-error: true
-        run: dart run flutter_launcher_icons -f flutter_launcher_icons-windows.yaml
-      - name: Build Windows
-        env:
-          # Visual Studio 18 turned the <experimental/coroutine> deprecation into an error.
-          # cl.exe reads the CL variable, so this silences it for every plugin.
-          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
-        run: flutter build windows --release --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }} --dart-define=JS_HASH=${{ needs.meta.outputs.js }} --dart-define=GITHUB_REPO=${{ github.repository }}
-      - name: Zip
-        shell: pwsh
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath GPSA-BIN-CARD-windows.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GPSA-BIN-CARD-windows
-          path: GPSA-BIN-CARD-windows.zip
-
-  macos:
-    name: macOS (Mac computers) - zip
-    needs: meta
-    runs-on: macos-latest
-    timeout-minutes: 40
-    continue-on-error: true   # a Mac problem never blocks the Android / Windows files
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - name: Generate macOS project files (keeps our lib/ and pubspec.yaml)
-        run: |
-          mkdir -p /tmp/keep && cp -r lib pubspec.yaml /tmp/keep/
-          flutter create --platforms=macos --org tz.go.gpsa --project-name bincard_app .
-          rm -rf lib test && cp -r /tmp/keep/lib ./lib && cp /tmp/keep/pubspec.yaml ./pubspec.yaml
-          for f in macos/Runner/DebugProfile.entitlements macos/Runner/Release.entitlements; do
-            sed -i '' 's#</dict>#<key>com.apple.security.network.client</key><true/><key>com.apple.security.files.downloads.read-write</key><true/></dict>#' $f
-          done
-      - run: flutter pub get
-      - name: App icon
-        continue-on-error: true
-        run: dart run flutter_launcher_icons -f flutter_launcher_icons-macos.yaml
-      - run: flutter build macos --release --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }} --dart-define=JS_HASH=${{ needs.meta.outputs.js }} --dart-define=GITHUB_REPO=${{ github.repository }}
-      - name: Zip
-        run: ditto -c -k --keepParent build/macos/Build/Products/Release/bincard_app.app GPSA-BIN-CARD-macos.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GPSA-BIN-CARD-macos
-          path: GPSA-BIN-CARD-macos.zip
-
-  release:
-    name: Publish auto-update feed (release "latest")
-    needs: [meta, android, windows, macos]
-    if: always() && needs.android.result == 'success' && needs.windows.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Build version.json and js-bundle.json
-        env:
-          REPO: ${{ github.repository }}
-          NATIVE: ${{ needs.meta.outputs.native }}
-          JS: ${{ needs.meta.outputs.js }}
-          RUN_NO: ${{ github.run_number }}
-          NOTES: ${{ github.event.head_commit.message }}
-        run: |
-          python3 - <<'PY'
-          import json, os
-          base = f"https://github.com/{os.environ['REPO']}/releases/download/latest"
-          os.rename('dist/app-release.apk', 'dist/GPSA-BIN-CARD.apk')
-          names = ['inject.js','logo-b64.js','xlsx-writer.js','xlsx-reader.js','bincard-core.js','content.js']
-          files = {n: open('assets/js/' + n, encoding='utf-8').read() for n in names}
-          json.dump({'native': os.environ['NATIVE'], 'js': os.environ['JS'], 'files': files},
-                    open('dist/js-bundle.json', 'w', encoding='utf-8'), ensure_ascii=False)
-          info = {'native': os.environ['NATIVE'], 'js': os.environ['JS'],
-                  'build': int(os.environ['RUN_NO']),
-                  'notes': (os.environ.get('NOTES') or '').split('\n')[0][:200],
-                  'apk': base + '/GPSA-BIN-CARD.apk',
-                  'windows': base + '/GPSA-BIN-CARD-windows.zip'}
-          if os.path.exists('dist/GPSA-BIN-CARD-macos.zip'):
-              info['macos'] = base + '/GPSA-BIN-CARD-macos.zip'
-          json.dump(info, open('dist/version.json', 'w', encoding='utf-8'), ensure_ascii=False)
-          PY
-          ls -la dist
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: GPSA BIN CARD - latest
-          body: "Automatic build. Download the app here, or just open the app: it updates itself."
-          make_latest: true
-          files: dist/*
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/js/
+    - assets/icon/icon.png
