@@ -28,7 +28,7 @@ jobs:
         run: |
           # native = anything that needs a new install (Dart code, packages, icon, native.rev)
           # js     = only the BIN CARD JavaScript (updated silently, no reinstall)
-          native=$( (find lib -type f; ls pubspec.yaml native.rev flutter_launcher_icons-*.yaml assets/icon/icon.png) | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
+          native=$( (find lib -type f; ls pubspec.yaml native.rev flutter_launcher_icons-*.yaml assets/icon/icon.png assets/icon/app_icon.ico) | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
           js=$( find assets/js -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
           echo "native=$native" >> "$GITHUB_OUTPUT"
           echo "js=$js" >> "$GITHUB_OUTPUT"
@@ -102,6 +102,7 @@ jobs:
           flutter create --platforms=windows --org tz.go.gpsa --project-name bincard_app .
           rm -rf lib test && cp -r /tmp/keep/lib ./lib && cp /tmp/keep/pubspec.yaml ./pubspec.yaml
           sed -i 's/L"bincard_app"/L"GPSA BIN CARD"/' windows/runner/main.cpp
+          cp assets/icon/app_icon.ico windows/runner/resources/app_icon.ico
       - run: flutter pub get
       - name: App icon
         continue-on-error: true
