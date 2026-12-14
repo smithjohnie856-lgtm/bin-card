@@ -1,0 +1,23 @@
+name: bincard_app
+description: GPSA BIN CARD - generates the BIN CARD Excel from GIMIS (phones, tablets and computers).
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_inappwebview: ^6.1.5
+  path_provider: ^2.1.5
+  share_plus: ^10.1.4
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.3
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/js/
+    - assets/icon/icon.png
