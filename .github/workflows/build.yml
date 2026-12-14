@@ -1,11 +1,10 @@
 name: Build GPSA BIN CARD app
 
-# Runs on every push to main, or manually: Actions > Build GPSA BIN CARD app > Run workflow
-# Tag a version (git tag v1.0.1 && git push --tags) to also publish a GitHub Release with the files.
+# Every push to main/master builds the app AND publishes the auto-update feed (release "latest").
+# Users' apps check that feed and update themselves. Manual run: Actions > Run workflow.
 on:
   push:
     branches: [main, master]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -16,8 +15,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  meta:
+    name: Version fingerprints
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.h.outputs.native }}
+      js: ${{ steps.h.outputs.js }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: h
+        shell: bash
+        run: |
+          # native = anything that needs a new install (Dart code, packages, icon, native.rev)
+          # js     = only the BIN CARD JavaScript (updated silently, no reinstall)
+          native=$( (find lib -type f; ls pubspec.yaml native.rev flutter_launcher_icons-*.yaml assets/icon/icon.png) | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
+          js=$( find assets/js -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
+          echo "native=$native" >> "$GITHUB_OUTPUT"
+          echo "js=$js" >> "$GITHUB_OUTPUT"
+
   android:
     name: Android (phones and tablets) - APK
+    needs: meta
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -37,7 +55,7 @@ jobs:
           flutter create --platforms=android --org tz.go.gpsa --project-name bincard_app .
           rm -rf lib test && cp -r /tmp/keep/lib ./lib && cp /tmp/keep/pubspec.yaml ./pubspec.yaml
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' $M
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application#' $M
           sed -i 's#android:label="[^"]*"#android:label="GPSA BIN CARD"#' $M
       - name: Fixed signing key (so a new APK installs OVER the old one)
         run: |
@@ -46,7 +64,12 @@ jobs:
       - name: App icon
         continue-on-error: true
         run: dart run flutter_launcher_icons -f flutter_launcher_icons-android.yaml
-      - run: flutter build apk --release --build-number=${{ github.run_number }}
+      - run: >
+          flutter build apk --release
+          --build-number=${{ github.run_number }}
+          --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }}
+          --dart-define=JS_HASH=${{ needs.meta.outputs.js }}
+          --dart-define=GITHUB_REPO=${{ github.repository }}
       - uses: actions/upload-artifact@v4
         with:
           name: GPSA-BIN-CARD-android-apk
@@ -54,6 +77,7 @@ jobs:
 
   windows:
     name: Windows (computers) - zip
+    needs: meta
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -73,7 +97,7 @@ jobs:
       - name: App icon
         continue-on-error: true
         run: dart run flutter_launcher_icons -f flutter_launcher_icons-windows.yaml
-      - run: flutter build windows --release
+      - run: flutter build windows --release --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }} --dart-define=JS_HASH=${{ needs.meta.outputs.js }} --dart-define=GITHUB_REPO=${{ github.repository }}
       - name: Zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath GPSA-BIN-CARD-windows.zip
@@ -84,6 +108,7 @@ jobs:
 
   macos:
     name: macOS (Mac computers) - zip
+    needs: meta
     runs-on: macos-latest
     timeout-minutes: 40
     continue-on-error: true   # a Mac problem never blocks the Android / Windows files
@@ -105,7 +130,7 @@ jobs:
       - name: App icon
         continue-on-error: true
         run: dart run flutter_launcher_icons -f flutter_launcher_icons-macos.yaml
-      - run: flutter build macos --release
+      - run: flutter build macos --release --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }} --dart-define=JS_HASH=${{ needs.meta.outputs.js }} --dart-define=GITHUB_REPO=${{ github.repository }}
       - name: Zip
         run: ditto -c -k --keepParent build/macos/Build/Products/Release/bincard_app.app GPSA-BIN-CARD-macos.zip
       - uses: actions/upload-artifact@v4
@@ -114,16 +139,46 @@ jobs:
           path: GPSA-BIN-CARD-macos.zip
 
   release:
-    name: Publish GitHub Release (tags only)
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, windows, macos]
+    name: Publish auto-update feed (release "latest")
+    needs: [meta, android, windows, macos]
+    if: always() && needs.android.result == 'success' && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Build version.json and js-bundle.json
+        env:
+          REPO: ${{ github.repository }}
+          NATIVE: ${{ needs.meta.outputs.native }}
+          JS: ${{ needs.meta.outputs.js }}
+          RUN_NO: ${{ github.run_number }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          base = f"https://github.com/{os.environ['REPO']}/releases/download/latest"
+          os.rename('dist/app-release.apk', 'dist/GPSA-BIN-CARD.apk')
+          names = ['inject.js','logo-b64.js','xlsx-writer.js','xlsx-reader.js','bincard-core.js','content.js']
+          files = {n: open('assets/js/' + n, encoding='utf-8').read() for n in names}
+          json.dump({'native': os.environ['NATIVE'], 'js': os.environ['JS'], 'files': files},
+                    open('dist/js-bundle.json', 'w', encoding='utf-8'), ensure_ascii=False)
+          info = {'native': os.environ['NATIVE'], 'js': os.environ['JS'],
+                  'build': int(os.environ['RUN_NO']),
+                  'notes': (os.environ.get('NOTES') or '').split('\n')[0][:200],
+                  'apk': base + '/GPSA-BIN-CARD.apk',
+                  'windows': base + '/GPSA-BIN-CARD-windows.zip'}
+          if os.path.exists('dist/GPSA-BIN-CARD-macos.zip'):
+              info['macos'] = base + '/GPSA-BIN-CARD-macos.zip'
+          json.dump(info, open('dist/version.json', 'w', encoding='utf-8'), ensure_ascii=False)
+          PY
+          ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: latest
+          name: GPSA BIN CARD - latest
+          body: "Automatic build. Download the app here, or just open the app: it updates itself."
+          make_latest: true
           files: dist/*
-          generate_release_notes: true
