@@ -85,7 +85,7 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
 
   windows:
-    name: Windows (computers) - zip
+    name: Windows (computers) - Setup.exe
     needs: meta
     runs-on: windows-latest
     timeout-minutes: 40
@@ -119,6 +119,20 @@ jobs:
         with:
           name: GPSA-BIN-CARD-windows
           path: GPSA-BIN-CARD-windows.zip
+      # The zip above is only used by the in-app auto-update. People install with the single Setup.exe below.
+      - name: Single-file installer (Setup.exe)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          try { Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "installer/MicrosoftEdgeWebview2Setup.exe" } catch { Write-Host "WebView2 bootstrapper not bundled: $_" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=1.0.${{ github.run_number }}" "installer\bincard.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GPSA-BIN-CARD-windows-setup
+          path: installer-out/GPSA-BIN-CARD-Setup.exe
+          if-no-files-found: warn
 
   release:
     name: Publish auto-update feed (release "latest")
