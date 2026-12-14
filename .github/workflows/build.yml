@@ -61,6 +61,15 @@ jobs:
         run: |
           mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
       - run: flutter pub get
+      - name: Fix plugin R8 error (proguard-android.txt -> proguard-android-optimize.txt)
+        shell: bash
+        run: |
+          # New Android Gradle Plugin no longer accepts 'proguard-android.txt'.
+          # Patch every plugin in the pub cache that still uses it.
+          grep -rl "proguard-android.txt" "$HOME/.pub-cache/hosted" --include=build.gradle --include=build.gradle.kts 2>/dev/null | while read -r f; do
+            echo "Patching $f"
+            sed -i "s/proguard-android\.txt/proguard-android-optimize.txt/g" "$f"
+          done || true
       - name: App icon
         continue-on-error: true
         run: dart run flutter_launcher_icons -f flutter_launcher_icons-android.yaml
@@ -97,7 +106,12 @@ jobs:
       - name: App icon
         continue-on-error: true
         run: dart run flutter_launcher_icons -f flutter_launcher_icons-windows.yaml
-      - run: flutter build windows --release --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }} --dart-define=JS_HASH=${{ needs.meta.outputs.js }} --dart-define=GITHUB_REPO=${{ github.repository }}
+      - name: Build Windows
+        env:
+          # Visual Studio 18 turned the <experimental/coroutine> deprecation into an error.
+          # cl.exe reads the CL variable, so this silences it for every plugin.
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+        run: flutter build windows --release --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }} --dart-define=JS_HASH=${{ needs.meta.outputs.js }} --dart-define=GITHUB_REPO=${{ github.repository }}
       - name: Zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath GPSA-BIN-CARD-windows.zip
