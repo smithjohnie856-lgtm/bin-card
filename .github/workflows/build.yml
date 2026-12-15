@@ -70,9 +70,14 @@ jobs:
           beforeSettings { settings ->
             settings.pluginManagement.repositories {
               maven { url mirror }
+              gradlePluginPortal()
+              google()
+              mavenCentral()
             }
             settings.dependencyResolutionManagement.repositories {
               maven { url mirror }
+              google()
+              mavenCentral()
             }
           }
           GRADLE
