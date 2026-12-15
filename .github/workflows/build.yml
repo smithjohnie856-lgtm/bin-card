@@ -71,10 +71,9 @@ jobs:
             settings.pluginManagement.repositories {
               maven { url mirror }
             }
-          }
-          allprojects {
-            buildscript { repositories { maven { url mirror } } }
-            repositories { maven { url mirror } }
+            settings.dependencyResolutionManagement.repositories {
+              maven { url mirror }
+            }
           }
           GRADLE
           sed -i 's/^          //' ~/.gradle/init.d/mirror.gradle
