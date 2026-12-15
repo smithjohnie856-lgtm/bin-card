@@ -168,7 +168,7 @@ jobs:
                     open('dist/js-bundle.json', 'w', encoding='utf-8'), ensure_ascii=False)
           info = {'native': os.environ['NATIVE'], 'js': os.environ['JS'],
                   'build': int(os.environ['RUN_NO']),
-                  'notes': (os.environ.get('NOTES') or '').split('\n')[0][:200],
+                  'notes': '',
                   'apk': base + '/GPSA-BIN-CARD.apk',
                   'windows': base + '/GPSA-BIN-CARD-windows.zip'}
           json.dump(info, open('dist/version.json', 'w', encoding='utf-8'), ensure_ascii=False)
