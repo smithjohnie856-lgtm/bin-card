@@ -60,6 +60,38 @@ jobs:
       - name: Fixed signing key (so a new APK installs OVER the old one)
         run: |
           mkdir -p ~/.android && cp ci/debug.keystore ~/.android/debug.keystore
+      - name: Gradle network fix (mirror + retries - avoids HTTP 429 Too Many Requests)
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'GRADLE'
+          // Google's Maven Central mirror is tried FIRST, so GitHub runners are not rate-limited (429).
+          def mirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          beforeSettings { settings ->
+            settings.pluginManagement.repositories {
+              maven { url mirror }
+            }
+          }
+          allprojects {
+            buildscript { repositories { maven { url mirror } } }
+            repositories { maven { url mirror } }
+          }
+          GRADLE
+          sed -i 's/^          //' ~/.gradle/init.d/mirror.gradle
+          cat >> ~/.gradle/gradle.properties <<'PROPS'
+          org.gradle.internal.http.connectionTimeout=120000
+          org.gradle.internal.http.socketTimeout=120000
+          org.gradle.internal.repository.max.retries=10
+          org.gradle.internal.repository.initial.backoff=2000
+          PROPS
+          sed -i 's/^          //' ~/.gradle/gradle.properties
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.yaml') }}
+          restore-keys: gradle-${{ runner.os }}-
       - run: flutter pub get
       - name: Fix plugin R8 error (proguard-android.txt -> proguard-android-optimize.txt)
         shell: bash
@@ -75,12 +107,21 @@ jobs:
         run: |
           pip install pillow --quiet
           python3 tools/make_icons.py android
-      - run: >
-          flutter build apk --release
-          --build-number=${{ github.run_number }}
-          --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }}
-          --dart-define=JS_HASH=${{ needs.meta.outputs.js }}
-          --dart-define=GITHUB_REPO=${{ github.repository }}
+      - name: Build APK (retries up to 3 times if the network blocks)
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            echo "=== Attempt $i ==="
+            if flutter build apk --release \
+                 --build-number=${{ github.run_number }} \
+                 --dart-define=NATIVE_HASH=${{ needs.meta.outputs.native }} \
+                 --dart-define=JS_HASH=${{ needs.meta.outputs.js }} \
+                 --dart-define=GITHUB_REPO=${{ github.repository }}; then
+              exit 0
+            fi
+            echo "Build failed, waiting 45s before retry..."; sleep 45
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: GPSA-BIN-CARD-android-apk
