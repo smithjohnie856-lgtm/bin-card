@@ -70,7 +70,7 @@ jobs:
             echo "Patching $f"
             sed -i "s/proguard-android\.txt/proguard-android-optimize.txt/g" "$f"
           done || true
-      - name: App icon (logo on every Android launcher: legacy, round, adaptive)
+      - name: "App icon (logo on every Android launcher - legacy, round, adaptive)"
         shell: bash
         run: |
           pip install pillow --quiet
