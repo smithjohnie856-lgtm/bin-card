@@ -28,7 +28,7 @@ jobs:
         run: |
           # native = anything that needs a new install (Dart code, packages, icon, native.rev)
           # js     = only the BIN CARD JavaScript (updated silently, no reinstall)
-          native=$( (find lib -type f; ls pubspec.yaml native.rev flutter_launcher_icons-*.yaml assets/icon/icon.png assets/icon/app_icon.ico) | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
+          native=$( (find lib -type f; ls pubspec.yaml native.rev flutter_launcher_icons-*.yaml assets/icon/icon.png assets/icon/app_icon.ico tools/make_icons.py) | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
           js=$( find assets/js -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12 )
           echo "native=$native" >> "$GITHUB_OUTPUT"
           echo "js=$js" >> "$GITHUB_OUTPUT"
@@ -70,9 +70,11 @@ jobs:
             echo "Patching $f"
             sed -i "s/proguard-android\.txt/proguard-android-optimize.txt/g" "$f"
           done || true
-      - name: App icon
-        continue-on-error: true
-        run: dart run flutter_launcher_icons -f flutter_launcher_icons-android.yaml
+      - name: App icon (logo on every Android launcher: legacy, round, adaptive)
+        shell: bash
+        run: |
+          pip install pillow --quiet
+          python3 tools/make_icons.py android
       - run: >
           flutter build apk --release
           --build-number=${{ github.run_number }}
@@ -104,9 +106,11 @@ jobs:
           sed -i 's/L"bincard_app"/L"GPSA BIN CARD"/' windows/runner/main.cpp
           cp assets/icon/app_icon.ico windows/runner/resources/app_icon.ico
       - run: flutter pub get
-      - name: App icon
-        continue-on-error: true
-        run: dart run flutter_launcher_icons -f flutter_launcher_icons-windows.yaml
+      - name: App icon (logo on exe, taskbar, Start menu, desktop shortcut, installer)
+        shell: bash
+        run: |
+          pip install pillow --quiet
+          python tools/make_icons.py windows
       - name: Build Windows
         env:
           # Visual Studio 18 turned the <experimental/coroutine> deprecation into an error.
