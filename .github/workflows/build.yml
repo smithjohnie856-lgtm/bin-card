@@ -155,6 +155,8 @@ jobs:
           sed -i 's/VALUE "FileDescription", "[^"]*"/VALUE "FileDescription", "GPSA BIN CARD"/' $RC
           sed -i 's/VALUE "ProductName", "[^"]*"/VALUE "ProductName", "GPSA BIN CARD"/' $RC
           sed -i 's/VALUE "LegalCopyright", "[^"]*"/VALUE "LegalCopyright", "Copyright (C) John Chambala James"/' $RC
+          # Fail loudly if the publisher did not get into the exe (never ship the wrong publisher silently)
+          grep -q 'VALUE "CompanyName", "John Chambala James"' $RC || { echo "Publisher was NOT written to Runner.rc"; cat $RC; exit 1; }
           cp assets/icon/app_icon.ico windows/runner/resources/app_icon.ico
       - run: flutter pub get
       - name: App icon (logo on exe, taskbar, Start menu, desktop shortcut, installer)
