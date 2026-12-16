@@ -149,6 +149,12 @@ jobs:
           flutter create --platforms=windows --org tz.go.gpsa --project-name bincard_app .
           rm -rf lib test && cp -r /tmp/keep/lib ./lib && cp /tmp/keep/pubspec.yaml ./pubspec.yaml
           sed -i 's/L"bincard_app"/L"GPSA BIN CARD"/' windows/runner/main.cpp
+          # Publisher shown in the exe's Properties > Details (instead of the default org name)
+          RC=windows/runner/Runner.rc
+          sed -i 's/VALUE "CompanyName", "[^"]*"/VALUE "CompanyName", "John Chambala James"/' $RC
+          sed -i 's/VALUE "FileDescription", "[^"]*"/VALUE "FileDescription", "GPSA BIN CARD"/' $RC
+          sed -i 's/VALUE "ProductName", "[^"]*"/VALUE "ProductName", "GPSA BIN CARD"/' $RC
+          sed -i 's/VALUE "LegalCopyright", "[^"]*"/VALUE "LegalCopyright", "Copyright (C) John Chambala James"/' $RC
           cp assets/icon/app_icon.ico windows/runner/resources/app_icon.ico
       - run: flutter pub get
       - name: App icon (logo on exe, taskbar, Start menu, desktop shortcut, installer)
